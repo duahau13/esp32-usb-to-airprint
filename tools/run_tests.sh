@@ -20,6 +20,8 @@ OUT=$(cd $OUT && pwd)
 
 echo "== host unit tests"
 make -C host -s
+host/bjl_color_test
+host/bjl_color_test_original
 host/bjl_host selftest
 host/airprint_jobs_test
 host/ufr2_failure_test

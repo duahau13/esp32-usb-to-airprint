@@ -15,8 +15,7 @@ typedef struct {
     int src_w, src_h, bytes_pp;     // current source page
     uint8_t *density[BJL_NUM_CHANNELS];
     uint8_t *packed[BJL_NUM_CHANNELS];
-    uint8_t lut_cmy[256];           // density correction (dot gain)
-    uint8_t lut_k[256];
+    uint8_t ink_lut[BJL_NUM_CHANNELS][256]; // per-ink density correction
 } bjl_render_t;
 
 int bjl_render_init(bjl_render_t *r, bjl_job_t *job);

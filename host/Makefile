@@ -17,7 +17,15 @@ INC = -I../components/canon_bjl/include -I../components/airprint/include -I../co
       -I../components/scanner/include -I../components/scanner -I../components/webui/include \
       -I../components/oled/include -I../components/printers/include -I../components/printers/jbig -I../components/printers
 
-all: bjl_host airprint_host scan_host oled_host rastertoprinter ufr2_host airprint_jobs_test ufr2_failure_test
+all: bjl_color_test bjl_color_test_original bjl_host airprint_host scan_host oled_host rastertoprinter ufr2_host airprint_jobs_test ufr2_failure_test
+
+# Both variants exercise real RGB/gray lines through canon_bjl and bjl_render.
+COLOR = bjl_color_test.c ../components/canon_bjl/canon_bjl.c ../components/canon_bjl/bjl_render.c
+bjl_color_test: $(COLOR) ../components/canon_bjl/include/*.h
+	$(CC) $(CFLAGS) $(INC) -DG1010_COLOR_PROFILE=1 $(COLOR) -o $@
+
+bjl_color_test_original: $(COLOR) ../components/canon_bjl/include/*.h
+	$(CC) $(CFLAGS) $(INC) -DG1010_COLOR_PROFILE=0 $(COLOR) -o $@
 
 bjl_host: bjl_host.c $(BJL) $(PRINTERS) ../components/airprint/printer_driver.c ../components/canon_bjl/include/*.h \
           ../components/airprint/include/printer_driver.h
@@ -68,4 +76,4 @@ kpsl_host: kpsl_host.c $(BJL) $(PRINTERS) ../components/airprint/printer_driver.
 bjl_host airprint_host kpsl_host: ../components/printers/jbig/*.h ../components/airprint/include/printer_driver.h
 
 clean:
-	rm -rf bjl_host airprint_host scan_host oled_host rastertoprinter kpsl_host ufr2_host airprint_jobs_test ufr2_failure_test out *.prn *.png *.raw
+	rm -rf bjl_color_test bjl_color_test_original bjl_host airprint_host scan_host oled_host rastertoprinter kpsl_host ufr2_host airprint_jobs_test ufr2_failure_test out *.prn *.png *.raw

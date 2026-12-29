@@ -27,6 +27,38 @@ void bjl_render_profile(uint64_t out[4], bool reset)
 #define DOT_GAIN_CMY 0.25f
 #define DOT_GAIN_K 0.15f
 
+// Experimental G1010 600 dpi plain-paper calibration. Build with
+// -DG1010_COLOR_PROFILE=0 to retain the original renderer for every model.
+#ifndef G1010_COLOR_PROFILE
+#define G1010_COLOR_PROFILE 1
+#endif
+#if G1010_COLOR_PROFILE != 0 && G1010_COLOR_PROFILE != 1
+#error "G1010_COLOR_PROFILE must be 0 (Original) or 1 (Plain V1)"
+#endif
+
+#if G1010_COLOR_PROFILE == 1
+// Nominal demand remap at 0, 10, ..., 100 percent, derived from a comparison
+// photo of the same A4 chart printed by the Canon driver and the firmware.
+// These are NOT measured ink coverages: apply the original dot gain after
+// remapping. The last K segment preserves solid black text (RGB 0,0,0).
+static const uint8_t G1010_PLAIN_V1[BJL_NUM_CHANNELS][11] = {
+    {0, 9, 21, 29, 39, 51, 64, 78, 92, 108, 120},
+    {0, 10, 22, 37, 56, 73, 99, 118, 129, 142, 159},
+    {0, 9, 15, 31, 52, 66, 78, 94, 106, 117, 125},
+    {0, 5, 13, 24, 38, 53, 71, 94, 115, 121, 255},
+};
+
+static uint8_t remap_g1010(int ch, int demand)
+{
+    const uint8_t *a = G1010_PLAIN_V1[ch];
+    if (demand == 255)
+        return a[10];
+    int pos = demand * 10;
+    int i = pos / 255, frac = pos % 255;
+    return (uint8_t)((a[i] * (255 - frac) + a[i + 1] * frac + 127) / 255);
+}
+#endif
+
 BJL_HOT void bjl_rgb_to_cmyk(uint8_t r, uint8_t g, uint8_t b, uint8_t cmyk[4])
 {
     int c = 255 - r, m = 255 - g, y = 255 - b;
@@ -51,10 +83,10 @@ static BJL_HOT __attribute__((noinline)) void ink_pixel(bjl_render_t *r, int x, 
 {
     uint8_t v[4];
     bjl_rgb_to_cmyk(p[0], p[1], p[2], v);
-    any[0] |= r->density[0][x] = r->lut_cmy[v[0]];
-    any[1] |= r->density[1][x] = r->lut_cmy[v[1]];
-    any[2] |= r->density[2][x] = r->lut_cmy[v[2]];
-    any[3] |= r->density[3][x] = r->lut_k[v[3]];
+    any[0] |= r->density[0][x] = r->ink_lut[0][v[0]];
+    any[1] |= r->density[1][x] = r->ink_lut[1][v[1]];
+    any[2] |= r->density[2][x] = r->ink_lut[2][v[2]];
+    any[3] |= r->density[3][x] = r->ink_lut[3][v[3]];
     if (x < *x_lo)
         *x_lo = x;
     *x_hi = x;
@@ -72,10 +104,19 @@ int bjl_render_init(bjl_render_t *r, bjl_job_t *job)
             return -1;
         }
     }
-    for (int i = 0; i < 256; i++) {
-        float v = i / 255.0f;
-        r->lut_cmy[i] = (uint8_t)(255.0f * v * (1.0f - DOT_GAIN_CMY * (1.0f - v)) + 0.5f);
-        r->lut_k[i] = (uint8_t)(255.0f * v * (1.0f - DOT_GAIN_K * (1.0f - v)) + 0.5f);
+    for (int ch = 0; ch < BJL_NUM_CHANNELS; ch++) {
+        float gain = ch == BJL_K ? DOT_GAIN_K : DOT_GAIN_CMY;
+        for (int i = 0; i < 256; i++) {
+            int demand = i;
+#if G1010_COLOR_PROFILE == 1
+            // The G1010 is currently the only driver using the G1000 model.
+            // The baseline was printed at 600 dpi; leave 300 dpi unchanged.
+            if (job->model == bjl_get_model(BJL_MODEL_G1000) && job->mode->dpi == 600)
+                demand = remap_g1010(ch, i);
+#endif
+            float v = demand / 255.0f;
+            r->ink_lut[ch][i] = (uint8_t)(255.0f * v * (1.0f - gain * (1.0f - v)) + 0.5f);
+        }
     }
     return 0;
 }
@@ -151,7 +192,7 @@ BJL_HOT int bjl_render_line(bjl_render_t *r, int src_y, const uint8_t *px)
         for (int x = 0; x < n; x++) {
             if (p[x] == 0xff)
                 continue;
-            any[3] |= k[x] = r->lut_k[255 - p[x]];
+            any[3] |= k[x] = r->ink_lut[BJL_K][255 - p[x]];
             if (x < x_lo)
                 x_lo = x;
             x_hi = x;
